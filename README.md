@@ -1,5 +1,7 @@
 # Quantum Pass
 
+[![Built on QoreChain](https://build.qorechain.io/badge/quantum-pass-3.svg)](https://build.qorechain.io/p/quantum-pass-3)
+
 Post-quantum signed access passes on QoreChain — a signed-certificate app for
 the **Quantum Pass** level of [Build Before Q-Day](https://build.qorechain.io).
 
@@ -62,9 +64,9 @@ QuantumPass registry ──► verifyPass(passId, passHash)  (anyone, read-only)
 | Network | QoreChain testnet `qorechain-diana` (EVM chain ID 9800) |
 | Issuer (qor1) | `qor1g874ph5k76v3wg0ewu4gqf5v8e3tmhdsh0h0wx` |
 | Issuer (0x) | `0x41Fd50De96f6991721F9772A80268c3e62bDddB0` |
-| QuantumPass contract | filled after deploy (see `deployments.json`) |
-| Hybrid proof tx (window open) | filled after deploy (see `deployments.json`) |
-| Pass issue tx | filled after deploy (see `deployments.json`) |
+| QuantumPass contract | `0xCFb0f22E9CD63CD5ef1F4038Af69b3222Cd40A1f` |
+| Hybrid proof tx (window open) | `30E8661DF84F7806D7F7C5E965176F2E54B3CDD43A71CC1816D6DABA7E30F178` |
+| Pass issue tx | `0x54feaa7b19e3a162c4244ad33d7d395195965371ad8663d34d2bc733f15deb23` (passId 1, verified VALID) |
 | Explorer | https://explore.qore.network (switch to Testnet) |
 
 Verify the hybrid proof yourself:

@@ -9,10 +9,10 @@
 export const QORECHAIN_TESTNET_EXPLORER = "https://explore.qore.network";
 
 /** Deployed QuantumPass contract address on qorechain-diana ("" until deployed). */
-export const QUANTUM_PASS_ADDRESS = "" as `0x${string}` | "";
+export const QUANTUM_PASS_ADDRESS = "0xCFb0f22E9CD63CD5ef1F4038Af69b3222Cd40A1f" as `0x${string}` | "";
 
 /** Hash of the hybrid-signed (secp256k1 + ML-DSA-87) window-open transaction. */
-export const HYBRID_TX_HASH = "";
+export const HYBRID_TX_HASH = "30E8661DF84F7806D7F7C5E965176F2E54B3CDD43A71CC1816D6DABA7E30F178";
 
 export const quantumPassAbi = [
   {

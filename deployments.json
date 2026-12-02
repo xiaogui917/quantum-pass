@@ -2,8 +2,8 @@
   "network": "qorechain-diana",
   "issuerQor1": "qor1g874ph5k76v3wg0ewu4gqf5v8e3tmhdsh0h0wx",
   "issuerEvm": "0x41Fd50De96f6991721F9772A80268c3e62bDddB0",
-  "quantumPass": "",
-  "hybridTxHash": "",
-  "issueTxHash": "",
-  "passId": ""
+  "quantumPass": "0xCFb0f22E9CD63CD5ef1F4038Af69b3222Cd40A1f",
+  "hybridTxHash": "30E8661DF84F7806D7F7C5E965176F2E54B3CDD43A71CC1816D6DABA7E30F178",
+  "issueTxHash": "0x54feaa7b19e3a162c4244ad33d7d395195965371ad8663d34d2bc733f15deb23",
+  "passId": "1"
 }
