@@ -22,6 +22,10 @@ const connectors = connectorsForWallets(
 
 // The testnet is listed first, so a fresh connection lands there.
 export const config = createConfig({
+  // @qorechain/evm 0.14.0 chain objects predate viem's
+  // PrepareTransactionRequestPhase widening; the runtime shape is a
+  // standard viem Chain.
+  // @ts-expect-error chain formatter types lag the installed viem version
   chains: [qorechainTestnet, qorechain],
   connectors,
   transports: {

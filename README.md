@@ -25,8 +25,10 @@ both (the chain emits a `pqc_hybrid_verify` event with status `verified`).
 EVM transactions cannot carry a post-quantum signature directly, so QoreChain
 admits them only inside an **EVM authorisation window** opened by a
 hybrid-signed native transaction. Quantum Pass inherits that protection:
-minting a pass requires a live window, which requires the ML-DSA-87 key. A
-leaked classical key alone cannot mint passes.
+minting a pass requires a live window, which only the ML-DSA-87 key can
+authorise. A leaked classical key alone cannot open a window or mint
+outside one; windows are short-lived and bounded in blocks, transactions
+and value, and the issuer key can be rotated on chain (`transferIssuer`).
 
 ## How it works
 
@@ -36,7 +38,7 @@ issuer (ML-DSA-87 key registered on chain)
    ▼
 EVM authorisation window (bounded blocks / txs / value)
    │  2. deploy QuantumPass (EVM tx inside the window)
-   │  3. issuePass(holder, passHash, ttl) (EVM tx inside the window)
+   │  3. issuePass(holder, passHash, expiresAt) (EVM tx inside the window)
    ▼
 QuantumPass registry ──► verifyPass(passId, passHash)  (anyone, read-only)
 ```

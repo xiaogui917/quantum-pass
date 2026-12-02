@@ -1,90 +1,53 @@
 /**
- * Shared deployment constants. Filled in after the testnet deployment
- * (see deployments.json at the repo root for the machine-readable record).
+ * Quantum Pass deployment config.
+ *
+ * Fill QUANTUM_PASS_ADDRESS and HYBRID_TX_HASH after deploying to the
+ * QoreChain testnet (see README "Run it yourself"); the same values are
+ * recorded in deployments.json at the repo root.
  */
-export const QUANTUM_PASS_ADDRESS = "" as `0x${string}` | "";
-
-/** Hash of the hybrid-signed window-open transaction (the Quantum Pass proof). */
-export const HYBRID_TX_HASH = "";
 
 export const QORECHAIN_TESTNET_EXPLORER = "https://explore.qore.network";
-export const QORECHAIN_TESTNET_REST = "https://api-testnet.qore.host";
+
+/** Deployed QuantumPass contract address on qorechain-diana ("" until deployed). */
+export const QUANTUM_PASS_ADDRESS = "" as `0x${string}` | "";
+
+/** Hash of the hybrid-signed (secp256k1 + ML-DSA-87) window-open transaction. */
+export const HYBRID_TX_HASH = "";
 
 export const quantumPassAbi = [
   {
-    type: "constructor",
-    inputs: [],
-    stateMutability: "nonpayable",
-  },
-  {
-    type: "function",
-    name: "issuer",
-    inputs: [],
-    outputs: [{ name: "", type: "address" }],
-    stateMutability: "view",
-  },
-  {
-    type: "function",
-    name: "nextPassId",
-    inputs: [],
-    outputs: [{ name: "", type: "uint256" }],
-    stateMutability: "view",
-  },
-  {
-    type: "function",
-    name: "passes",
-    inputs: [{ name: "", type: "uint256" }],
-    outputs: [
-      { name: "holder", type: "address" },
-      { name: "passHash", type: "bytes32" },
-      { name: "issuedAt", type: "uint64" },
-      { name: "expiresAt", type: "uint64" },
-      { name: "revoked", type: "bool" },
-    ],
-    stateMutability: "view",
-  },
-  {
     type: "function",
     name: "computePassHash",
+    stateMutability: "pure",
     inputs: [
       { name: "holder", type: "address" },
       { name: "label", type: "string" },
       { name: "expiresAt", type: "uint64" },
     ],
     outputs: [{ name: "", type: "bytes32" }],
-    stateMutability: "pure",
   },
   {
     type: "function",
     name: "issuePass",
+    stateMutability: "nonpayable",
     inputs: [
       { name: "holder", type: "address" },
       { name: "passHash", type: "bytes32" },
-      { name: "ttlSeconds", type: "uint64" },
+      { name: "expiresAt", type: "uint64" },
     ],
     outputs: [{ name: "passId", type: "uint256" }],
-    stateMutability: "nonpayable",
   },
   {
     type: "function",
     name: "revokePass",
+    stateMutability: "nonpayable",
     inputs: [{ name: "passId", type: "uint256" }],
     outputs: [],
-    stateMutability: "nonpayable",
-  },
-  {
-    type: "function",
-    name: "verifyPass",
-    inputs: [
-      { name: "passId", type: "uint256" },
-      { name: "passHash", type: "bytes32" },
-    ],
-    outputs: [{ name: "", type: "bool" }],
-    stateMutability: "view",
   },
   {
     type: "function",
     name: "getPass",
+    stateMutability: "view",
     inputs: [{ name: "passId", type: "uint256" }],
     outputs: [
       {
@@ -99,7 +62,23 @@ export const quantumPassAbi = [
         ],
       },
     ],
+  },
+  {
+    type: "function",
+    name: "verifyPass",
     stateMutability: "view",
+    inputs: [
+      { name: "passId", type: "uint256" },
+      { name: "passHash", type: "bytes32" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
+    name: "issuer",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
   },
   {
     type: "event",
@@ -115,11 +94,5 @@ export const quantumPassAbi = [
     type: "event",
     name: "PassRevoked",
     inputs: [{ name: "passId", type: "uint256", indexed: true }],
-  },
-  { type: "error", name: "NotIssuer", inputs: [] },
-  {
-    type: "error",
-    name: "PassNotFound",
-    inputs: [{ name: "passId", type: "uint256" }],
   },
 ] as const;

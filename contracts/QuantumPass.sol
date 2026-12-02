@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-/// @title QuantumPass
-/// @notice A registry of post-quantum-signed access passes on QoreChain.
-/// @dev A pass is a hash commitment (holder + label + expiry) anchored on
-/// chain. Issuance is an ordinary EVM transaction, but on QoreChain every
-/// EVM transaction is admitted only inside an authorisation window that was
-/// opened by a hybrid-signed native transaction (secp256k1 + ML-DSA-87,
-/// NIST FIPS 204). The pass therefore inherits post-quantum authorisation:
-/// a leaked classical key alone cannot mint passes.
+/// @title QuantumPass — post-quantum authorised access passes on QoreChain.
+/// @notice The issuer anchors a hash commitment of (holder, label, expiry).
+/// Issuance transactions are EVM transactions admitted only inside an EVM
+/// authorisation window opened by a hybrid-signed (secp256k1 + ML-DSA-87)
+/// native transaction, so minting requires the issuer's post-quantum key to
+/// have authorised the window. Windows are short-lived and bounded in
+/// blocks/transactions/value; operators should open minimal windows
+/// (e.g. 1 transaction) around issuance. Verification is permissionless.
 contract QuantumPass {
     struct Pass {
         address holder;
@@ -18,9 +18,9 @@ contract QuantumPass {
         bool revoked;
     }
 
-    address public immutable issuer;
+    address public issuer;
     uint256 public nextPassId = 1;
-    mapping(uint256 => Pass) public passes;
+    mapping(uint256 => Pass) private passes;
 
     event PassIssued(
         uint256 indexed passId,
@@ -29,20 +29,26 @@ contract QuantumPass {
         uint64 expiresAt
     );
     event PassRevoked(uint256 indexed passId);
+    event IssuerTransferred(address indexed previousIssuer, address indexed newIssuer);
 
     error NotIssuer();
     error PassNotFound(uint256 passId);
-
-    constructor() {
-        issuer = msg.sender;
-    }
+    error InvalidHolder();
+    error InvalidPassHash();
+    error InvalidExpiry();
+    error AlreadyRevoked(uint256 passId);
+    error InvalidIssuer();
 
     modifier onlyIssuer() {
         if (msg.sender != issuer) revert NotIssuer();
         _;
     }
 
-    /// @notice The canonical pass hash: keccak256(abi.encode(holder, label, expiresAt)).
+    constructor() {
+        issuer = msg.sender;
+    }
+
+    /// @notice The canonical pass hash for a (holder, label, expiry) triple.
     function computePassHash(
         address holder,
         string calldata label,
@@ -51,17 +57,17 @@ contract QuantumPass {
         return keccak256(abi.encode(holder, label, expiresAt));
     }
 
-    /// @notice Issue a pass. `passHash` must be computePassHash(holder, label, expiry)
-    /// for the expiry the verifier will use; the contract stores the expiry
-    /// derived from `ttlSeconds` so verifiers can recompute the hash from
-    /// getPass() output alone.
+    /// @notice Issue a pass. `expiresAt` is explicit so the committed hash
+    /// and the stored expiry always agree.
     function issuePass(
         address holder,
         bytes32 passHash,
-        uint64 ttlSeconds
+        uint64 expiresAt
     ) external onlyIssuer returns (uint256 passId) {
+        if (holder == address(0)) revert InvalidHolder();
+        if (passHash == bytes32(0)) revert InvalidPassHash();
+        if (expiresAt <= block.timestamp) revert InvalidExpiry();
         passId = nextPassId++;
-        uint64 expiresAt = uint64(block.timestamp) + ttlSeconds;
         passes[passId] = Pass({
             holder: holder,
             passHash: passHash,
@@ -73,27 +79,34 @@ contract QuantumPass {
     }
 
     function revokePass(uint256 passId) external onlyIssuer {
-        if (passId == 0 || passId >= nextPassId) revert PassNotFound(passId);
-        passes[passId].revoked = true;
+        Pass storage pass = passes[passId];
+        if (pass.holder == address(0)) revert PassNotFound(passId);
+        if (pass.revoked) revert AlreadyRevoked(passId);
+        pass.revoked = true;
         emit PassRevoked(passId);
     }
 
-    /// @notice True only if the pass exists, the hash matches, it is not
-    /// revoked and it has not expired.
-    function verifyPass(
-        uint256 passId,
-        bytes32 passHash
-    ) external view returns (bool) {
-        if (passId == 0 || passId >= nextPassId) return false;
-        Pass storage p = passes[passId];
-        if (p.revoked) return false;
-        if (p.passHash != passHash) return false;
-        if (block.timestamp > p.expiresAt) return false;
-        return true;
+    /// @notice Rotate the issuer key (e.g. after a suspected leak). The new
+    /// issuer should register its own ML-DSA-87 key and open its own windows.
+    function transferIssuer(address newIssuer) external onlyIssuer {
+        if (newIssuer == address(0)) revert InvalidIssuer();
+        emit IssuerTransferred(issuer, newIssuer);
+        issuer = newIssuer;
     }
 
     function getPass(uint256 passId) external view returns (Pass memory) {
-        if (passId == 0 || passId >= nextPassId) revert PassNotFound(passId);
-        return passes[passId];
+        Pass memory pass = passes[passId];
+        if (pass.holder == address(0)) revert PassNotFound(passId);
+        return pass;
+    }
+
+    /// @notice A pass is valid iff it exists, the hash matches, it has not
+    /// expired and it has not been revoked.
+    function verifyPass(uint256 passId, bytes32 passHash) external view returns (bool) {
+        Pass memory pass = passes[passId];
+        if (pass.holder == address(0)) return false;
+        if (pass.revoked) return false;
+        if (block.timestamp >= pass.expiresAt) return false;
+        return pass.passHash == passHash;
     }
 }

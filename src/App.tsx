@@ -24,6 +24,9 @@ import {
   quantumPassAbi,
 } from "./config.js";
 
+const CHAIN_ID = qorechainTestnet.id;
+const CONTRACT = (QUANTUM_PASS_ADDRESS || undefined) as `0x${string}` | undefined;
+
 const REMEDY: Record<EvmWindowRejection, string> = {
   "no-pqc-key": "This account has no registered ML-DSA-87 key. Register one on the native lane first.",
   "no-window": "No EVM authorisation window is open. Open one on the native lane, then retry.",
@@ -92,21 +95,23 @@ function IssueCard() {
   const [holder, setHolder] = useState("");
   const [label, setLabel] = useState("Quantum Pass demo holder");
   const [ttlDays, setTtlDays] = useState("7");
-  const [expiresAt, setExpiresAt] = useState<bigint | null>(null);
+  const [prepared, setPrepared] = useState<{ expiresAt: bigint; holder: `0x${string}`; label: string } | null>(null);
 
   const effectiveHolder = (holder || address || "") as `0x${string}`;
   const holderValid = isAddress(effectiveHolder);
+  const daysValid = /^\d+$/.test(ttlDays) && Number(ttlDays) > 0;
 
   const hashQuery = useReadContract({
-    address: QUANTUM_PASS_ADDRESS || undefined,
+    address: CONTRACT,
     abi: quantumPassAbi,
+    chainId: CHAIN_ID,
     functionName: "computePassHash",
-    args: expiresAt && holderValid ? [effectiveHolder, label, expiresAt] : undefined,
-    query: { enabled: Boolean(QUANTUM_PASS_ADDRESS && expiresAt && holderValid) },
+    args: prepared ? [prepared.holder, prepared.label, prepared.expiresAt] : undefined,
+    query: { enabled: Boolean(CONTRACT && prepared) },
   });
 
   const write = useWriteContract();
-  const receipt = useWaitForTransactionReceipt({ hash: write.data });
+  const receipt = useWaitForTransactionReceipt({ hash: write.data, chainId: CHAIN_ID });
   const passId = useMemo(() => {
     if (!receipt.data) return undefined;
     const events = parseEventLogs({
@@ -118,11 +123,12 @@ function IssueCard() {
   }, [receipt.data]);
 
   const rejection = write.error ? classifyEvmWindowRejection(write.error) : undefined;
+  const reverted = receipt.data?.status === "reverted";
 
   function prepare() {
-    const days = Number(ttlDays);
-    if (!Number.isFinite(days) || days <= 0) return;
-    setExpiresAt(BigInt(Math.floor(Date.now() / 1000) + days * 24 * 60 * 60));
+    if (!holderValid || !daysValid) return;
+    const expiresAt = BigInt(Math.floor(Date.now() / 1000) + Number(ttlDays) * 24 * 60 * 60);
+    setPrepared({ expiresAt, holder: effectiveHolder, label });
   }
 
   return (
@@ -131,7 +137,7 @@ function IssueCard() {
       <p>
         The issuer anchors keccak256(holder, label, expiry) on chain. The issuance transaction is
         admitted only inside an EVM window opened by a hybrid-signed (secp256k1 + ML-DSA-87)
-        transaction — a leaked classical key alone cannot mint passes.
+        transaction — a leaked classical key cannot open a window or mint outside one.
       </p>
       <label>
         Holder address
@@ -142,11 +148,12 @@ function IssueCard() {
         <input style={input} value={label} onChange={(e) => setLabel(e.target.value)} />
       </label>
       <label>
-        Validity (days)
+        Validity (whole days)
         <input style={input} value={ttlDays} inputMode="numeric" onChange={(e) => setTtlDays(e.target.value)} />
       </label>
-      {!expiresAt ? (
-        <button style={button} type="button" disabled={!holderValid} onClick={prepare}>
+      {!daysValid && <p>Validity must be a positive whole number of days.</p>}
+      {!prepared ? (
+        <button style={button} type="button" disabled={!CONTRACT || !holderValid || !daysValid} onClick={prepare}>
           Prepare pass hash
         </button>
       ) : (
@@ -157,24 +164,32 @@ function IssueCard() {
           <button
             style={button}
             type="button"
-            disabled={!hashQuery.data || write.isPending}
+            disabled={!CONTRACT || !hashQuery.data || write.isPending}
             onClick={() =>
               write.writeContract({
-                address: QUANTUM_PASS_ADDRESS as `0x${string}`,
+                address: CONTRACT!,
                 abi: quantumPassAbi,
+                chainId: CHAIN_ID,
                 functionName: "issuePass",
-                args: [effectiveHolder, hashQuery.data!, BigInt(Number(ttlDays) * 24 * 60 * 60)],
+                args: [prepared.holder, hashQuery.data!, prepared.expiresAt],
               })
             }
           >
             {write.isPending ? "Issuing..." : "Issue pass"}
+          </button>{" "}
+          <button style={{ ...button, background: "#26325c" }} type="button" onClick={() => setPrepared(null)}>
+            Reset
           </button>
         </>
       )}
       {write.data && (
         <p>
           Transaction: <code>{write.data}</code>
-          {receipt.isSuccess && passId !== undefined ? ` — pass #${passId.toString()} issued.` : ""}
+          {reverted
+            ? " — reverted on chain."
+            : receipt.isSuccess && passId !== undefined
+              ? ` — pass #${passId.toString()} issued.`
+              : ""}
         </p>
       )}
       {write.error && <p>Refused: {rejection ? REMEDY[rejection] : write.error.message}</p>}
@@ -187,29 +202,37 @@ function VerifyCard() {
   const [label, setLabel] = useState("Quantum Pass demo holder");
   const [checked, setChecked] = useState(false);
 
-  const id = /^\d+$/.test(passId) ? BigInt(passId) : undefined;
+  const id = /^\d+$/.test(passId) && BigInt(passId) > 0n ? BigInt(passId) : undefined;
   const passQuery = useReadContract({
-    address: QUANTUM_PASS_ADDRESS || undefined,
+    address: CONTRACT,
     abi: quantumPassAbi,
+    chainId: CHAIN_ID,
     functionName: "getPass",
     args: id !== undefined ? [id] : undefined,
-    query: { enabled: Boolean(QUANTUM_PASS_ADDRESS && id !== undefined && checked) },
+    query: { enabled: Boolean(CONTRACT && id !== undefined && checked) },
   });
   const pass = passQuery.data;
   const hashQuery = useReadContract({
-    address: QUANTUM_PASS_ADDRESS || undefined,
+    address: CONTRACT,
     abi: quantumPassAbi,
+    chainId: CHAIN_ID,
     functionName: "computePassHash",
     args: pass ? [pass.holder, label, pass.expiresAt] : undefined,
-    query: { enabled: Boolean(QUANTUM_PASS_ADDRESS && pass) },
+    query: { enabled: Boolean(CONTRACT && pass) },
   });
   const verifyQuery = useReadContract({
-    address: QUANTUM_PASS_ADDRESS || undefined,
+    address: CONTRACT,
     abi: quantumPassAbi,
+    chainId: CHAIN_ID,
     functionName: "verifyPass",
     args: id !== undefined && hashQuery.data ? [id, hashQuery.data] : undefined,
-    query: { enabled: Boolean(QUANTUM_PASS_ADDRESS && id !== undefined && hashQuery.data) },
+    query: { enabled: Boolean(CONTRACT && id !== undefined && hashQuery.data) },
   });
+
+  function check() {
+    setChecked(true);
+    void passQuery.refetch();
+  }
 
   return (
     <section style={card}>
@@ -222,10 +245,13 @@ function VerifyCard() {
         Label (must match the issued label)
         <input style={input} value={label} onChange={(e) => setLabel(e.target.value)} />
       </label>
-      <button style={button} type="button" disabled={id === undefined} onClick={() => setChecked(true)}>
+      <button style={button} type="button" disabled={!CONTRACT || id === undefined} onClick={check}>
         Load &amp; verify
       </button>
-      {passQuery.error && <p>Could not load pass: {passQuery.error.message}</p>}
+      {id === undefined && <p>Pass ID must be a positive whole number.</p>}
+      {checked && passQuery.isError && (
+        <p style={{ fontWeight: 700, color: "#f87171" }}>INVALID PASS — no pass with this ID.</p>
+      )}
       {pass && (
         <div>
           <p>
@@ -282,7 +308,11 @@ export function App() {
           {HYBRID_TX_HASH ? (
             <p>
               Hybrid proof transaction:{" "}
-              <a href={QORECHAIN_TESTNET_EXPLORER} target="_blank" rel="noreferrer">
+              <a
+                href={`${QORECHAIN_TESTNET_EXPLORER}/tx/${HYBRID_TX_HASH}`}
+                target="_blank"
+                rel="noreferrer"
+              >
                 <code>{HYBRID_TX_HASH}</code>
               </a>{" "}
               — validators verified both signatures (<code>pqc_hybrid_verify</code>). Re-check it
