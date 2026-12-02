@@ -11,14 +11,27 @@
  */
 import {
   EthNativeSigner,
-  MsgSend,
-  PqcClient,
-  QoreChainClient,
-  type NativeSigner,
+  bank,
+  isValidRecoveryCode,
+  unifiedAccountFromSeed,
+  type UnifiedAccount,
 } from "@qorechain/sdk";
-import { assertIsDeliverTxSuccess } from "@cosmjs/stargate";
+import { StargateClient } from "@cosmjs/stargate";
 
 const QORE_NETWORK = process.env.QORE_NETWORK ?? "testnet";
+
+const NETWORKS = {
+  testnet: {
+    chainId: "qorechain-diana",
+    rest: "https://api-testnet.qore.host",
+    rpc: "https://rpc-testnet.qore.host",
+  },
+  mainnet: {
+    chainId: "qorechain-vladi",
+    rest: "https://api.qore.host",
+    rpc: "https://rpc.qore.host",
+  },
+} as const;
 
 function required(name: string): string {
   const value = process.env[name];
@@ -29,26 +42,36 @@ function required(name: string): string {
   return value;
 }
 
-async function account(): Promise<NativeSigner> {
-  const mnemonic = process.env.QORE_MNEMONIC;
+async function account(): Promise<UnifiedAccount> {
+  const mnemonic = process.env.QORE_MNEMONIC?.trim();
   if (mnemonic) {
-    const { DirectSecp256k1HdWallet } = await import("@cosmjs/proto-signing");
-    const wallet = await DirectSecp256k1HdWallet.fromMnemonic(mnemonic, {
-      prefix: "qor",
-    });
-    const [first] = await wallet.getAccounts();
-    return { address: first!.address, signDirect: wallet.signDirect.bind(wallet) };
+    const { deriveUnifiedAccount } = await import("@qorechain/sdk");
+    return deriveUnifiedAccount(mnemonic, 0);
   }
-  const privateKey = required("PRIVATE_KEY").replace(/^0x/, "");
-  if (!/^[0-9a-fA-F]{64}$/.test(privateKey)) {
-    console.error("PRIVATE_KEY must be 64 hex characters.");
+  const key = required("PRIVATE_KEY").trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(key)) {
+    console.error("PRIVATE_KEY must be 0x followed by 64 hex characters.");
     process.exit(1);
   }
-  const pqcClient = new PqcClient(QORE_NETWORK === "mainnet" ? "mainnet" : "testnet");
-  const pqcKeypair = await pqcClient.keypairFromRecoveryCode(
-    required("QORE_PQC_RECOVERY_CODE"),
-  );
-  return EthNativeSigner.fromPrivateKey(privateKey, pqcKeypair);
+  const recoveryCode = required("QORE_PQC_RECOVERY_CODE").trim();
+  if (!isValidRecoveryCode(recoveryCode)) {
+    console.error("QORE_PQC_RECOVERY_CODE is not a valid QRC1 recovery code.");
+    process.exit(1);
+  }
+  return unifiedAccountFromSeed(Uint8Array.from(Buffer.from(key.slice(2), "hex")), {
+    recoveryCode,
+  });
+}
+
+async function accountSequence(
+  rest: string,
+  address: string,
+): Promise<{ accountNumber: bigint; sequence: bigint }> {
+  const res = await fetch(`${rest}/cosmos/auth/v1beta1/accounts/${address}`);
+  if (!res.ok) throw new Error(`account query failed: HTTP ${res.status}`);
+  const body = (await res.json()) as { account?: Record<string, unknown> };
+  const acc = (body.account?.base_account ?? body.account ?? {}) as Record<string, string>;
+  return { accountNumber: BigInt(acc.account_number ?? "0"), sequence: BigInt(acc.sequence ?? "0") };
 }
 
 const proofCode = process.argv[2];
@@ -67,26 +90,37 @@ if (!/^[1-9][0-9]*$/.test(amountUqor)) {
   process.exit(1);
 }
 
-const signer = await account();
-const client = await QoreChainClient.connectWithSigner(
-  QORE_NETWORK === "mainnet" ? "mainnet" : "testnet",
-  signer,
-);
-
-const to = toAddress ?? signer.address;
-const msg = MsgSend.fromPartial({
-  fromAddress: signer.address,
-  toAddress: to,
-  amount: [{ denom: "uqor", amount: amountUqor }],
-});
-const res = await client.signAndBroadcast(
-  signer.address,
-  [{ typeUrl: "/cosmos.bank.v1beta1.MsgSend", value: msg }],
-  { amount: [{ denom: "uqor", amount: "5000" }], gas: "200000" },
-  proofCode,
-);
-assertIsDeliverTxSuccess(res);
-console.log(`from      ${signer.address}`);
+const acc = await account();
+const net = NETWORKS[QORE_NETWORK === "mainnet" ? "mainnet" : "testnet"];
+const to = toAddress ?? acc.cosmos;
+const { accountNumber, sequence } = await accountSequence(net.rest, acc.cosmos);
+const signer = new EthNativeSigner(acc, { signMode: "hybrid", rest: net.rest });
+const transport = await StargateClient.connect(net.rpc);
+let res: { transactionHash: string; code: number; rawLog?: string };
+try {
+  res = await signer.signAndBroadcast(transport, {
+    chainId: net.chainId,
+    accountNumber,
+    sequence,
+    // Hybrid transactions are large; use the same generous fee as window.ts.
+    fee: { amount: [{ denom: "uqor", amount: "100000" }], gas: "800000" },
+    messages: [
+      bank.send({
+        fromAddress: acc.cosmos,
+        toAddress: to,
+        amount: [{ denom: "uqor", amount: amountUqor }],
+      }),
+    ],
+    memo: proofCode,
+  });
+} finally {
+  transport.disconnect();
+}
+if (res.code !== 0) {
+  console.error(`proof transaction failed with code ${res.code}: ${res.rawLog ?? ""}`);
+  process.exit(1);
+}
+console.log(`from      ${acc.cosmos}`);
 console.log(`to        ${to}`);
 console.log(`amount    ${amountUqor} uqor`);
 console.log(`memo      ${proofCode}`);
